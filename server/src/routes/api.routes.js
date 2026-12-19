@@ -236,6 +236,26 @@ function validateSubmission(deployment, app) {
   return { risk, failures };
 }
 
+async function notifyRecipients({ recipients, title, message, type, deployment }) {
+  const uniqueIds = [...new Set(recipients.filter(Boolean).map((id) => id.toString()))];
+  if (!uniqueIds.length) return;
+  await Notification.insertMany(
+    uniqueIds.map((recipient) => ({
+      recipient,
+      title,
+      message,
+      type,
+      deployment: deployment || null
+    }))
+  );
+}
+
+async function getReviewerIds(excludeId = null) {
+  const reviewers = await User.find({ role: "REVIEWER" }).select("_id");
+  const exclude = excludeId ? excludeId.toString() : null;
+  return reviewers.map((r) => r._id).filter((id) => id.toString() !== exclude);
+}
+
 router.post("/deployments/:id/submit", async (req, res, next) => {
   try {
     const id = objectId.parse(req.params.id);
@@ -250,10 +270,16 @@ router.post("/deployments/:id/submit", async (req, res, next) => {
     deployment.status = "PENDING_APPROVAL";
     await deployment.save();
     await logActivity({ actor: req.user, action: deployment.status === "PENDING_APPROVAL" ? "DEPLOYMENT_SUBMITTED" : "DEPLOYMENT_RESUBMITTED", application: app._id, deployment: deployment._id, previousState: "DRAFT", newState: "PENDING_APPROVAL" });
-    const reviewers = await User.find({ role: "REVIEWER" }).select("_id");
-    await Notification.insertMany(reviewers.map((reviewer) => ({
-      recipient: reviewer._id, title: "New approval request", message: `${deployment.identifier} requires approval`, type: "APPROVAL_REQUEST", deployment: deployment._id
-    })));
+    const reviewerIds = await getReviewerIds(req.user._id);
+    const riskLevel = deployment.riskSnapshot?.riskLevel || "UNKNOWN";
+    const riskScore = deployment.riskSnapshot?.score ?? "?";
+    await notifyRecipients({
+      recipients: reviewerIds,
+      title: "New approval request",
+      message: `${deployment.identifier} (${app?.name || "Application"} · ${deployment.environment}) is awaiting review — Risk: ${riskLevel} (${riskScore}/100)`,
+      type: "APPROVAL_REQUEST",
+      deployment: deployment._id
+    });
     res.json({ success: true, message: "Deployment submitted successfully", data: deployment });
   } catch (error) { next(error); }
 });
@@ -269,7 +295,13 @@ router.post("/deployments/:id/approve", authorize("REVIEWER"), async (req, res, 
     );
     if (!updated) return res.status(409).json({ success: false, message: "This deployment is no longer pending approval", errors: [] });
     await logActivity({ actor: req.user, action: "DEPLOYMENT_APPROVED", application: updated.application, deployment: updated._id, previousState: "PENDING_APPROVAL", newState: "APPROVED", metadata: { remarks: body.remarks } });
-    await Notification.create({ recipient: updated.requestedBy, title: "Deployment approved", message: `${updated.identifier} was approved`, type: "APPROVED", deployment: updated._id });
+    await notifyRecipients({
+      recipients: [updated.requestedBy],
+      title: "Deployment approved",
+      message: `${updated.identifier} was approved by ${req.user.name}: "${body.remarks}"`,
+      type: "APPROVED",
+      deployment: updated._id
+    });
     res.json({ success: true, message: "Deployment approved", data: updated });
   } catch (error) { next(error); }
 });
@@ -285,7 +317,13 @@ router.post("/deployments/:id/reject", authorize("REVIEWER"), async (req, res, n
     );
     if (!updated) return res.status(409).json({ success: false, message: "This deployment is no longer pending approval", errors: [] });
     await logActivity({ actor: req.user, action: "DEPLOYMENT_REJECTED", application: updated.application, deployment: updated._id, previousState: "PENDING_APPROVAL", newState: "REJECTED", metadata: { reason: body.reason } });
-    await Notification.create({ recipient: updated.requestedBy, title: "Deployment rejected", message: `${updated.identifier}: ${body.reason}`, type: "REJECTED", deployment: updated._id });
+    await notifyRecipients({
+      recipients: [updated.requestedBy],
+      title: "Deployment rejected",
+      message: `${updated.identifier} was rejected by ${req.user.name}: "${body.reason}"`,
+      type: "REJECTED",
+      deployment: updated._id
+    });
     res.json({ success: true, message: "Deployment rejected", data: updated });
   } catch (error) { next(error); }
 });
@@ -314,6 +352,16 @@ async function changeDeploymentStatus(req, res, next, to, action) {
     deployment.statusHistory.push({ status: to, actor: req.user._id, actorName: req.user.name });
     await deployment.save();
     await logActivity({ actor: req.user, action, application: deployment.application, deployment: deployment._id, previousState: previous, newState: to });
+    if (to === "CANCELLED" && (previous === "PENDING_APPROVAL" || previous === "APPROVED")) {
+      const reviewerIds = await getReviewerIds(req.user._id);
+      await notifyRecipients({
+        recipients: reviewerIds,
+        title: "Deployment cancelled",
+        message: `${deployment.identifier} (${deployment.environment}) was cancelled by ${req.user.name} (was ${previous.replace("_", " ")})`,
+        type: "CANCELLED",
+        deployment: deployment._id
+      });
+    }
     res.json({ success: true, message: `Deployment state changed to ${to}`, data: deployment });
   } catch (error) { next(error); }
 }
@@ -333,6 +381,14 @@ router.post("/deployments/:id/start", async (req, res, next) => {
     deployment.statusHistory.push({ status: "IN_PROGRESS", actor: req.user._id, actorName: req.user.name });
     await deployment.save();
     await logActivity({ actor: req.user, action: "DEPLOYMENT_STARTED", application: deployment.application, deployment: deployment._id, previousState: previous, newState: "IN_PROGRESS" });
+    const reviewerIds = await getReviewerIds(req.user._id);
+    await notifyRecipients({
+      recipients: reviewerIds,
+      title: "Deployment started",
+      message: `${deployment.identifier} is now in progress in ${deployment.environment} (started by ${req.user.name})`,
+      type: "STATUS_UPDATE",
+      deployment: deployment._id
+    });
     res.json({ success: true, message: "Deployment started", data: deployment });
   } catch (error) { next(error); }
 });
@@ -358,7 +414,14 @@ router.post("/deployments/:id/complete", async (req, res, next) => {
     deployment.statusHistory.push({ status: to, actor: req.user._id, actorName: req.user.name });
     await deployment.save();
     await logActivity({ actor: req.user, action: body.success ? "DEPLOYMENT_SUCCEEDED" : "DEPLOYMENT_FAILED", application: deployment.application, deployment: deployment._id, previousState: previous, newState: to });
-    await Notification.create({ recipient: deployment.requestedBy, title: body.success ? "Deployment successful" : "Deployment failed", message: `${deployment.identifier} was ${body.success ? "completed successfully" : "marked failed"}`, type: "OUTCOME", deployment: deployment._id });
+    const reviewerIds = await getReviewerIds(req.user._id);
+    await notifyRecipients({
+      recipients: [deployment.requestedBy, ...reviewerIds],
+      title: body.success ? "Deployment successful" : "Deployment failed",
+      message: `${deployment.identifier} (${deployment.environment}) was ${body.success ? "completed successfully" : "marked failed"}${body.notes ? ` — ${body.notes.slice(0, 120)}` : ""}`,
+      type: "OUTCOME",
+      deployment: deployment._id
+    });
     res.json({ success: true, message: `Deployment marked ${to.toLowerCase()}`, data: deployment });
   } catch (error) { next(error); }
 });
@@ -377,6 +440,14 @@ router.post("/deployments/:id/rollback", async (req, res, next) => {
     deployment.statusHistory.push({ status: "ROLLED_BACK", actor: req.user._id, actorName: req.user.name });
     await deployment.save();
     await logActivity({ actor: req.user, action: "DEPLOYMENT_ROLLBACK_RECORDED", application: deployment.application, deployment: deployment._id, previousState: "FAILED", newState: "ROLLED_BACK", metadata: { notes: body.notes } });
+    const reviewerIds = await getReviewerIds(req.user._id);
+    await notifyRecipients({
+      recipients: [deployment.requestedBy, ...reviewerIds],
+      title: "Rollback recorded",
+      message: `${deployment.identifier} (${deployment.environment}) was rolled back by ${req.user.name}: "${body.notes}"`,
+      type: "ROLLED_BACK",
+      deployment: deployment._id
+    });
     res.json({ success: true, message: "Rollback recorded", data: deployment });
   } catch (error) { next(error); }
 });
@@ -418,17 +489,24 @@ router.get("/activity-logs", async (req, res) => {
   res.json({ success: true, message: "Activity logs retrieved", data: { items, total, page, limit, pages: Math.ceil(total / limit) } });
 });
 
-router.get("/notifications", async (req, res) => {
-  const items = await Notification.find({ recipient: req.user._id }).sort({ createdAt: -1 }).limit(50);
-  res.json({ success: true, message: "Notifications retrieved", data: items });
+router.get("/notifications", async (req, res, next) => {
+  try {
+    const items = await Notification.find({ recipient: req.user._id }).sort({ createdAt: -1 }).limit(50);
+    res.json({ success: true, message: "Notifications retrieved", data: items });
+  } catch (error) { next(error); }
 });
-router.patch("/notifications/:id/read", async (req, res) => {
-  await Notification.updateOne({ _id: req.params.id, recipient: req.user._id }, { $set: { read: true } });
-  res.json({ success: true, message: "Notification marked read", data: {} });
+router.patch("/notifications/read-all", async (req, res, next) => {
+  try {
+    await Notification.updateMany({ recipient: req.user._id, read: false }, { $set: { read: true } });
+    res.json({ success: true, message: "All notifications marked read", data: {} });
+  } catch (error) { next(error); }
 });
-router.patch("/notifications/read-all", async (req, res) => {
-  await Notification.updateMany({ recipient: req.user._id, read: false }, { $set: { read: true } });
-  res.json({ success: true, message: "All notifications marked read", data: {} });
+router.patch("/notifications/:id/read", async (req, res, next) => {
+  try {
+    const id = objectId.parse(req.params.id);
+    await Notification.updateOne({ _id: id, recipient: req.user._id }, { $set: { read: true } });
+    res.json({ success: true, message: "Notification marked read", data: {} });
+  } catch (error) { next(error); }
 });
 
 router.get("/reports/deployments/csv", async (req, res) => {

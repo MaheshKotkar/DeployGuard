@@ -1,10 +1,13 @@
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { Navigate, Route, Routes, Link, useLocation } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { LayoutDashboard, Boxes, Rocket, ShieldCheck, ChartNoAxesCombined, Activity, Bell, Moon, Sun, Menu, ShieldCheck as Shield, LogOut, ChevronRight } from "lucide-react";
+import { LayoutDashboard, Boxes, Rocket, ShieldCheck, ChartNoAxesCombined, Activity, Moon, Sun, Menu, ShieldCheck as Shield, LogOut, ChevronRight } from "lucide-react";
+import NotificationBell from "./components/NotificationBell";
+import CursorEffects from "./components/CursorEffects";
 import Login from "./pages/Login";
 import ReviewerLogin from "./pages/ReviewerLogin";
 import Register from "./pages/Register";
+import Landing from "./pages/Landing";
 import Dashboard from "./pages/Dashboard";
 import Applications from "./pages/Applications";
 import Deployments from "./pages/Deployments";
@@ -19,6 +22,15 @@ function Protected({ children }) {
   if (loading) return <div className="empty">Loading DeployGuard...</div>;
   if (!user) return <Navigate to="/login" replace />;
   return children;
+}
+
+function EntryRoute({ dark, setDark }) {
+  const { user, loading } = useAuth();
+  const location = useLocation();
+  if (loading) return <div className="empty">Loading DeployGuard...</div>;
+  if (!user && location.pathname === "/") return <Landing dark={dark} setDark={setDark} />;
+  if (!user) return <Navigate to="/login" replace />;
+  return <Layout dark={dark} setDark={setDark} />;
 }
 
 function Layout({ dark, setDark }) {
@@ -70,7 +82,7 @@ function Layout({ dark, setDark }) {
           </div>
           <div className="topbar-actions">
             <span className="workspace-status"><span/> All systems ready</span>
-            <button className="icon-button" aria-label="Notifications" title="Notifications"><Bell size={17}/><i className="notification-dot"/></button>
+            <NotificationBell />
             <button className="icon-button theme-toggle" aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} title={dark ? "Switch to light mode" : "Switch to dark mode"} onClick={() => setDark(!dark)}>{dark ? <Sun size={17}/> : <Moon size={17}/>}</button>
           </div>
         </header>
@@ -100,11 +112,13 @@ export default function App() {
   return (
     <AuthProvider>
       <div className={`app-root ${dark ? "theme-dark" : "theme-light"}`}>
+        <CursorEffects />
         <Routes>
-          <Route path="/login" element={<Login/>}/>
-          <Route path="/reviewer-login" element={<ReviewerLogin/>}/>
-          <Route path="/register" element={<Register/>}/>
-          <Route path="/*" element={<Protected><Layout dark={dark} setDark={setDark}/></Protected>}/>
+          <Route path="/welcome" element={<Landing dark={dark} setDark={setDark}/>}/>
+          <Route path="/login" element={<Login dark={dark} setDark={setDark}/>}/>
+          <Route path="/reviewer-login" element={<ReviewerLogin dark={dark} setDark={setDark}/>}/>
+          <Route path="/register" element={<Register dark={dark} setDark={setDark}/>}/>
+          <Route path="/*" element={<EntryRoute dark={dark} setDark={setDark}/>}/>
         </Routes>
       </div>
     </AuthProvider>

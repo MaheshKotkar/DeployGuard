@@ -12,12 +12,13 @@ DeployGuard is a full-stack MERN deployment risk assessment and approval platfor
 ## Features and Functionality
 
 ### Core Platform
+- **Public Landing Website & Shared Navbar:** Responsive landing page (`/`, or `/welcome` when signed in) featuring a hero section with 3D-tilt preview card, interactive `deployguard-risk-v1` risk simulator, features grid, 4-step workflow, About section, dark navy CTA band, and 4-column footer — sharing `PublicNavbar` across Landing, Login, Reviewer Login, and Register pages.
 - **Authentication & Role-Based Access Control (RBAC):** JWT authentication via HTTP-only cookies with bcrypt password hashing and separate `DEVELOPER` and `REVIEWER` roles. Public registration creates Developer accounts only; Reviewer accounts are provisioned via an operator-only script.
 - **Deterministic Risk Scoring (`deployguard-risk-v1`):** Backend-authoritative risk engine (`shared/risk/riskEngine.js`), exposed to the frontend via `POST /api/v1/risk/preview` and capping scores at `100` across `LOW`, `MEDIUM`, and `HIGH` levels.
 - **State Machine & Concurrency Safety:** Enforced lifecycle transitions (`DRAFT` → `PENDING_APPROVAL` → `APPROVED`/`REJECTED` → `IN_PROGRESS` → `SUCCESSFUL`/`FAILED` → `ROLLED_BACK`, plus `CANCELLED` and `REJECTED` → `DRAFT`) with conditional `findOneAndUpdate` checks to prevent conflicting reviewer decisions.
-- **Persistence & Audit Trail:** MongoDB persistence for users, applications, deployments, atomic deployment ID counters, activity logs, and in-app notifications.
+- **Role-Based Notifications & Audit Trail:** MongoDB persistence for users, applications, deployments, atomic ID counters, activity logs, and live in-app notifications (`APPROVAL_REQUEST`, `APPROVED`, `REJECTED`, `CANCELLED`, `STATUS_UPDATE`, `OUTCOME`, `ROLLED_BACK`) with an interactive Bell popover, unread badge, All/Unread tabs, `Mark all read`, and vertical/horizontal scrolling.
 - **Analytics, Filtering & Export:** Server-side search, filtering, sorting, deployment/risk charts, and authorized CSV export.
-- **Responsive UI:** Light/dark theme toggle, accessible dialogs, toast feedback, and mobile-friendly sidebar layout.
+- **Responsive UI & Interactive Polish:** Light/dark theme toggle, global cursor spotlight and pointer ring (`CursorEffects`, auto-disabled on touch devices and reduced-motion), Framer Motion transitions, accessible dialogs, and mobile-friendly navigation.
 
 ### Developer Workflow
 - Manage owned applications and environment version history.
@@ -159,9 +160,9 @@ stateDiagram-v2
 ```text
 DeployGuard/
 ├── client/                  # React 19 + Vite frontend
-│   ├── src/components/      # Shared UI components (e.g., ReviewRemarksDialog)
+│   ├── src/components/      # PublicNavbar, NotificationBell, CursorEffects, ReviewRemarksDialog
 │   ├── src/context/         # AuthContext (session & role management)
-│   ├── src/pages/           # Dashboard, Deployments, Approvals, Analytics, etc.
+│   ├── src/pages/           # Landing, Login, Register, Dashboard, Deployments, Approvals, Analytics, etc.
 │   ├── src/services/        # Axios API client
 │   ├── src/tests/           # Vitest + Testing Library frontend tests
 │   ├── src/utils/           # Deployment form validation & helpers
@@ -280,13 +281,19 @@ npm test --prefix client        # Run frontend Vitest tests
 
 The screenshots below were captured from the live running DeployGuard application connected to MongoDB Atlas (using seeded workspace data).
 
+### Public Landing Website
+![DeployGuard landing page with navbar, hero section, 3D preview card, and metrics ribbon](screenshots/00-landing.png)
+
 ### Sign-In & Reviewer Access
 | Developer Sign-In | Reviewer Sign-In |
 |---|---|
-| ![Developer sign-in screen](screenshots/01-login.png) | ![Reviewer sign-in screen](screenshots/02-reviewer-login.png) |
+| ![Developer sign-in screen with shared navbar](screenshots/01-login.png) | ![Reviewer sign-in screen with shared navbar](screenshots/02-reviewer-login.png) |
 
 ### Release Operations Dashboard
 ![DeployGuard dashboard with KPI cards, deployment activity chart, risk distribution donut chart, and recent deployments](screenshots/03-dashboard.png)
+
+### In-App Notifications
+![Interactive notification bell popover with unread badge, All and Unread tabs, and Mark all read](screenshots/08-notifications.png)
 
 ### Deployments Management
 ![Deployments list with search, environment, status, and risk level filters](screenshots/04-deployments.png)
@@ -314,12 +321,25 @@ The **5 specific development tasks** scoped for Code0-assisted review and iterat
 
 > **Evidence Note:** Actual prompts, Code0 responses, accepted/rejected changes, and verification screenshots must reflect genuine developer interaction only and are intentionally **not fabricated**. Complete the pending entries in [docs/code0-usage.md](docs/code0-usage.md) with your real Code0 session details before final submission.
 
+## Notifications Matrix
+
+| Event | Recipients | Type |
+|---|---|---|
+| Deployment submitted (`DRAFT` → `PENDING_APPROVAL`) | All Reviewers | `APPROVAL_REQUEST` |
+| Deployment approved | Requesting Developer | `APPROVED` |
+| Deployment rejected | Requesting Developer | `REJECTED` |
+| Pending or Approved deployment cancelled | All Reviewers | `CANCELLED` |
+| Deployment execution started (`IN_PROGRESS`) | All Reviewers | `STATUS_UPDATE` |
+| Deployment completed (`SUCCESSFUL` / `FAILED`) | Requesting Developer + all Reviewers | `OUTCOME` |
+| Rollback recorded (`ROLLED_BACK`) | Requesting Developer + all Reviewers | `ROLLED_BACK` |
+
 ## API Summary
 - `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `POST /api/v1/auth/logout`, `GET /api/v1/auth/me`
 - Application CRUD and archive endpoints
 - Deployment CRUD, `submit`, `approve`, `reject`, `reopen`, `cancel`, `start`, `complete`, and `rollback` endpoints
 - `POST /api/v1/risk/preview`
-- Dashboard summary, risk distribution, activity logs, notifications, and CSV export (`/api/v1/reports/deployments/csv`)
+- `GET /api/v1/notifications`, `PATCH /api/v1/notifications/:id/read`, `PATCH /api/v1/notifications/read-all`
+- Dashboard summary, risk distribution, activity logs, and CSV export (`/api/v1/reports/deployments/csv`)
 
 See [docs/api-documentation.md](docs/api-documentation.md) for response shapes and endpoint details.
 

@@ -2,9 +2,10 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ShieldCheck, Eye, EyeOff, CircleCheck, GitBranch, Activity } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import PublicNavbar from "../components/PublicNavbar";
 import { toast } from "sonner";
 
-export default function Register() {
+export default function Register({ dark, setDark }) {
   const { register } = useAuth();
   const navigate = useNavigate();
   const [values, setValues] = useState({ name: "", email: "", password: "", confirmPassword: "" });
@@ -29,7 +30,9 @@ export default function Register() {
   };
 
   return (
-    <div className="auth-page">
+    <div className="auth-shell">
+      <PublicNavbar dark={dark} setDark={setDark} />
+      <div className="auth-page">
       <aside className="auth-aside">
         <Link to="/" className="brand auth-brand"><span className="brand-mark"><ShieldCheck size={19}/></span><span className="brand-copy"><b>deployguard</b><small>Release control</small></span></Link>
         <div className="auth-story">
@@ -77,6 +80,7 @@ export default function Register() {
           </form>
         </div>
       </main>
+      </div>
     </div>
   );
 }

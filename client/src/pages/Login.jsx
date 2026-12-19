@@ -2,9 +2,10 @@ import { useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { ShieldCheck, Eye, EyeOff, GitBranch, CircleCheck, Activity } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import PublicNavbar from "../components/PublicNavbar";
 import { toast } from "sonner";
 
-export default function Login({ expectedRole = "DEVELOPER" }) {
+export default function Login({ expectedRole = "DEVELOPER", dark, setDark }) {
   const { user, login } = useAuth();
   const navigate = useNavigate();
   const isReviewerLogin = expectedRole === "REVIEWER";
@@ -30,7 +31,9 @@ export default function Login({ expectedRole = "DEVELOPER" }) {
   };
 
   return (
-    <div className="auth-page">
+    <div className="auth-shell">
+      <PublicNavbar dark={dark} setDark={setDark} variant={isReviewerLogin ? "reviewer" : "default"} />
+      <div className="auth-page">
       <aside className="auth-aside">
         <Link to={isReviewerLogin ? "/reviewer-login" : "/"} className="brand auth-brand"><span className="brand-mark"><ShieldCheck size={19}/></span><span className="brand-copy"><b>deployguard</b><small>Release control</small></span></Link>
         <div className="auth-story">
@@ -77,6 +80,7 @@ export default function Login({ expectedRole = "DEVELOPER" }) {
           </form>
         </div>
       </main>
+      </div>
     </div>
   );
 }
