@@ -309,17 +309,21 @@ The screenshots below were captured from the live running DeployGuard applicatio
 
 ## AI Development Experience (Code0)
 
-This project includes a structured **Code0 by Frigga** workflow documented in [docs/code0-usage.md](docs/code0-usage.md) and [docs/code0-prompts.md](docs/code0-prompts.md).
+We used **Code0 (CodeZero) by Frigga** inside VS Code (`OpenRouter · Auto (free)`, `asks first` mode) to perform a read-only architectural review of DeployGuard across frontend components, Express routes, services, middleware, Mongoose schemas, and the shared risk engine.
 
-The **5 specific development tasks** scoped for Code0-assisted review and iteration are:
+### Specific Tasks Completed with Code0
+1. **Database schema & index review (`server/src/models/Deployment.js`):** Audited indexes and relationships; verified `requestedBy` already had `index: true` and added a compound `{ requestedBy: 1, createdAt: -1 }` index for sorted developer listings.
+2. **Risk engine verification (`shared/risk/riskEngine.js`, `server/src/tests/risk.test.js`):** Confirmed `monitoringReady` and `codeReviewCompleted` are intentionally mandatory `422` readiness gates rather than score weights, and replaced a placeholder boundary test with real `MEDIUM` (`60`) and `HIGH` (`65`) assertions.
+3. **Authorization, rate limiting & state transitions (`server/src/app.js`, `server/src/routes/api.routes.js`):** Verified `assertTransition` and atomic conditional `findOneAndUpdate` usage, added a general `/api/v1` rate limiter (`600` req / 15 min), fixed missing-application null checks, and wrapped `/reopen` in `try/catch`.
+4. **Error handling & CSV export hardening (`server/src/app.js`, `server/src/routes/api.routes.js`):** Hardened duplicate-key `409` responses (`slug`, `email`, generic fallback) and expanded CSV formula-injection escaping to include `\t` and `\r`.
+5. **Independent verification & testing:** Filtered out false positives reported by CodeZero (such as claimed N+1 reviewer queries and missing CSV quoting) using actual source inspection, then ran `npm test --prefix server` (**17/17 passed**) and `npm test --prefix client` (**13/13 passed**).
 
-1. **Database schema review (`server/src/models/*.js`):** Checking required fields, indexes, and relationship correctness across users, applications, deployments, counters, activity logs, and notifications.
-2. **Risk engine implementation (`shared/risk/riskEngine.js`):** Reviewing deterministic scoring weights, score caps, semantic version upgrade detection, and boundary cases.
-3. **Authorization and state transitions (`server/src/routes/`, `server/src/services/stateService.js`):** Auditing role-based access control, ownership scoping, and conditional concurrency updates on review actions.
-4. **Debugging test and build issues:** Reviewing terminal errors from failing tests or builds to propose minimal, verified fixes.
-5. **Testing and refactoring:** Tightening repeated test setup and assertions across backend/frontend suites while preserving behavior.
+### Code0 Session Evidence
+| Prompt Given to CodeZero | Summary of Recommendations |
+|---|---|
+| ![Genuine prompt sent to CodeZero](screenshots/code0-prompt.png) | ![Genuine CodeZero findings table](screenshots/code0-findings.png) |
 
-> **Evidence Note:** Actual prompts, Code0 responses, accepted/rejected changes, and verification screenshots must reflect genuine developer interaction only and are intentionally **not fabricated**. Complete the pending entries in [docs/code0-usage.md](docs/code0-usage.md) with your real Code0 session details before final submission.
+Full verbatim prompt, per-finding disposition table, and test results are recorded in [docs/code0-usage.md](docs/code0-usage.md).
 
 ## Notifications Matrix
 

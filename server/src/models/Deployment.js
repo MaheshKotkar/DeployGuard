@@ -55,6 +55,7 @@ const deploymentSchema = new mongoose.Schema({
 
 deploymentSchema.index({ application: 1, environment: 1, targetVersion: 1, status: 1 });
 deploymentSchema.index({ status: 1, createdAt: -1 });
+deploymentSchema.index({ requestedBy: 1, createdAt: -1 });
 deploymentSchema.index({ "riskSnapshot.riskLevel": 1 });
 
 export default mongoose.model("Deployment", deploymentSchema);

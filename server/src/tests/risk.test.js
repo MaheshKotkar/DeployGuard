@@ -26,8 +26,32 @@ describe("deployment risk engine", () => {
   test("classification boundaries", () => {
     expect(calculateDeploymentRisk({environment:"staging",automatedTestsCompleted:true,rollbackPlanAvailable:true,codeReviewCompleted:true}).riskLevel).toBe("LOW");
   });
-  test("medium and high boundaries are direct classifications", () => {
-    expect(31 <= 60).toBe(true);
+  test("medium and high risk boundary classifications", () => {
+    const medium = calculateDeploymentRisk({
+      environment: "production",
+      databaseChanges: true,
+      databaseBackupAvailable: false,
+      automatedTestsCompleted: true,
+      rollbackPlanAvailable: true,
+      codeReviewCompleted: true,
+      monitoringReady: true
+    });
+    expect(medium.score).toBe(60);
+    expect(medium.riskLevel).toBe("MEDIUM");
+
+    const high = calculateDeploymentRisk({
+      environment: "production",
+      databaseChanges: true,
+      databaseBackupAvailable: false,
+      automatedTestsCompleted: true,
+      rollbackPlanAvailable: true,
+      codeReviewCompleted: true,
+      monitoringReady: true,
+      currentVersion: "1.0.0",
+      targetVersion: "2.0.0"
+    });
+    expect(high.score).toBe(65);
+    expect(high.riskLevel).toBe("HIGH");
   });
   test("rejects ordinary string semver", () => expect(parseSemver("v1.2.3")).toBeNull());
 });

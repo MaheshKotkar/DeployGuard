@@ -15,7 +15,7 @@ import { logActivity } from "../utils/activity.js";
 const router = Router();
 router.use(authenticate);
 
-const objectId = z.string().regex(/^[0a-fA-F0-9]{24}$/, "Invalid MongoDB ObjectId");
+const objectId = z.string().regex(/^[a-fA-F0-9]{24}$/, "Invalid MongoDB ObjectId");
 const semver = z.string().refine((value) => parseSemver(value), "Invalid semantic version");
 const repositoryUrl = z.string().trim().refine((value) => {
   if (!value) return true;
@@ -119,7 +119,7 @@ const deploymentFields = z.object({
 });
 
 async function nextIdentifier() {
-  const counter = await Counter.findOneAndUpdate({ key: "deployment" }, { $inc: { seq: 1 } }, { upsert: true, new: true, setDefaultsOnInsert: true });
+  const counter = await Counter.findOneAndUpdate({ key: "deployment" }, { $inc: { seq: 1 } }, { upsert: true, returnDocument: "after", setDefaultsOnInsert: true });
   return `DEP-${String(counter.seq).padStart(4, "0")}`;
 }
 
@@ -214,6 +214,7 @@ router.patch("/deployments/:id", async (req, res, next) => {
     const body = deploymentFields.partial().parse(req.body);
     Object.assign(deployment, body);
     const app = await Application.findById(deployment.application);
+    if (!app) return res.status(404).json({ success: false, message: "Application not found", errors: [] });
     const risk = calculateDeploymentRisk({ ...deployment.toObject(), currentVersion: app.currentVersions[deployment.environment] });
     deployment.riskSnapshot = risk;
     deployment.revisionHistory.push({ number: deployment.revisionHistory.length + 1, snapshot: body, createdBy: req.user._id });
@@ -223,13 +224,18 @@ router.patch("/deployments/:id", async (req, res, next) => {
 });
 
 function validateSubmission(deployment, app) {
+  if (!app) {
+    return {
+      risk: calculateDeploymentRisk({ ...deployment.toObject(), currentVersion: deployment.currentVersion }),
+      failures: ["A valid application is required."]
+    };
+  }
   const input = {
     ...deployment.toObject(),
     currentVersion: app.currentVersions[deployment.environment]
   };
   const risk = calculateDeploymentRisk(input);
   const failures = [...risk.mandatorySafetyFailures];
-  if (!app) failures.push("A valid application is required.");
   if (!parseSemver(deployment.targetVersion)) failures.push("A valid target version is required.");
   if (!deployment.releaseDescription?.trim()) failures.push("A release description is required.");
   if (!deployment.changeSummary?.trim()) failures.push("A change summary is required.");
@@ -291,7 +297,7 @@ router.post("/deployments/:id/approve", authorize("REVIEWER"), async (req, res, 
     const updated = await Deployment.findOneAndUpdate(
       { _id: id, status: "PENDING_APPROVAL" },
       { $set: { status: "APPROVED" }, $push: { reviewHistory: { reviewer: req.user._id, decision: "APPROVED", remarks: body.remarks, decidedAt: new Date() }, statusHistory: { status: "APPROVED", actor: req.user._id, actorName: req.user.name } } },
-      { new: true }
+      { returnDocument: "after" }
     );
     if (!updated) return res.status(409).json({ success: false, message: "This deployment is no longer pending approval", errors: [] });
     await logActivity({ actor: req.user, action: "DEPLOYMENT_APPROVED", application: updated.application, deployment: updated._id, previousState: "PENDING_APPROVAL", newState: "APPROVED", metadata: { remarks: body.remarks } });
@@ -313,7 +319,7 @@ router.post("/deployments/:id/reject", authorize("REVIEWER"), async (req, res, n
     const updated = await Deployment.findOneAndUpdate(
       { _id: id, status: "PENDING_APPROVAL" },
       { $set: { status: "REJECTED" }, $push: { reviewHistory: { reviewer: req.user._id, decision: "REJECTED", reason: body.reason, decidedAt: new Date() }, statusHistory: { status: "REJECTED", actor: req.user._id, actorName: req.user.name } } },
-      { new: true }
+      { returnDocument: "after" }
     );
     if (!updated) return res.status(409).json({ success: false, message: "This deployment is no longer pending approval", errors: [] });
     await logActivity({ actor: req.user, action: "DEPLOYMENT_REJECTED", application: updated.application, deployment: updated._id, previousState: "PENDING_APPROVAL", newState: "REJECTED", metadata: { reason: body.reason } });
@@ -329,15 +335,17 @@ router.post("/deployments/:id/reject", authorize("REVIEWER"), async (req, res, n
 });
 
 router.post("/deployments/:id/reopen", async (req, res, next) => {
-  const id = objectId.parse(req.params.id);
-  const deployment = await Deployment.findById(id);
-  if (!deployment) return res.status(404).json({ success: false, message: "Deployment not found", errors: [] });
-  if (deployment.requestedBy.toString() !== req.user._id.toString()) return res.status(403).json({ success: false, message: "Insufficient permissions", errors: [] });
-  assertTransition(deployment.status, "DRAFT");
-  deployment.status = "DRAFT";
-  await deployment.save();
-  await logActivity({ actor: req.user, action: "DEPLOYMENT_RESUBMISSION_STARTED", application: deployment.application, deployment: deployment._id, previousState: "REJECTED", newState: "DRAFT" });
-  res.json({ success: true, message: "Deployment reopened", data: deployment });
+  try {
+    const id = objectId.parse(req.params.id);
+    const deployment = await Deployment.findById(id);
+    if (!deployment) return res.status(404).json({ success: false, message: "Deployment not found", errors: [] });
+    if (deployment.requestedBy.toString() !== req.user._id.toString()) return res.status(403).json({ success: false, message: "Insufficient permissions", errors: [] });
+    assertTransition(deployment.status, "DRAFT");
+    deployment.status = "DRAFT";
+    await deployment.save();
+    await logActivity({ actor: req.user, action: "DEPLOYMENT_RESUBMISSION_STARTED", application: deployment.application, deployment: deployment._id, previousState: "REJECTED", newState: "DRAFT" });
+    res.json({ success: true, message: "Deployment reopened", data: deployment });
+  } catch (error) { next(error); }
 });
 
 async function changeDeploymentStatus(req, res, next, to, action) {
@@ -514,7 +522,7 @@ router.get("/reports/deployments/csv", async (req, res) => {
   const deployments = await Deployment.find(filter).populate("application", "name").populate("requestedBy", "name").populate("reviewHistory.reviewer", "name").sort({ createdAt: -1 });
   const escape = (value) => {
     let text = String(value ?? "");
-    if (/^[=+\-@]/.test(text)) text = `'${text}`;
+    if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
     return `"${text.replace(/"/g, '""')}"`;
   };
   const rows = [["Deployment ID","Application","Current Version","Target Version","Environment","Risk Score","Risk Level","Status","Requested By","Reviewed By","Created Date","Completed Date"]];
