@@ -13,7 +13,7 @@ DeployGuard is a full-stack MERN deployment risk assessment and approval platfor
 
 ### Core Platform
 - **Authentication & Role-Based Access Control (RBAC):** JWT authentication via HTTP-only cookies with bcrypt password hashing and separate `DEVELOPER` and `REVIEWER` roles. Public registration creates Developer accounts only; Reviewer accounts are provisioned via an operator-only script.
-- **Deterministic Risk Scoring (`deployguard-risk-v1`):** Backend-authoritative risk engine shared between client and server (`shared/risk/riskEngine.js`), capping scores at `100` across `LOW`, `MEDIUM`, and `HIGH` levels.
+- **Deterministic Risk Scoring (`deployguard-risk-v1`):** Backend-authoritative risk engine (`shared/risk/riskEngine.js`), exposed to the frontend via `POST /api/v1/risk/preview` and capping scores at `100` across `LOW`, `MEDIUM`, and `HIGH` levels.
 - **State Machine & Concurrency Safety:** Enforced lifecycle transitions (`DRAFT` → `PENDING_APPROVAL` → `APPROVED`/`REJECTED` → `IN_PROGRESS` → `SUCCESSFUL`/`FAILED` → `ROLLED_BACK`, plus `CANCELLED` and `REJECTED` → `DRAFT`) with conditional `findOneAndUpdate` checks to prevent conflicting reviewer decisions.
 - **Persistence & Audit Trail:** MongoDB persistence for users, applications, deployments, atomic deployment ID counters, activity logs, and in-app notifications.
 - **Analytics, Filtering & Export:** Server-side search, filtering, sorting, deployment/risk charts, and authorized CSV export.
@@ -43,29 +43,115 @@ DeployGuard is a full-stack MERN deployment risk assessment and approval platfor
 
 DeployGuard separates the React frontend (`client/`), Express REST API (`server/`), and shared deterministic risk module (`shared/`). Route modules handle HTTP validation and authorization, services manage state transitions and scoring, and Mongoose models enforce schema persistence.
 
+### System Architecture
+
 ```mermaid
-flowchart LR
-  Browser[React UI] --> API[Express REST API]
-  API --> Auth[JWT and Role Authorization]
-  API --> Services[Risk and State Services]
-  API --> Mongo[(MongoDB / Atlas)]
-  Services --> Mongo
+flowchart TB
+  subgraph Users["Users"]
+    Dev["Developer"]
+    Rev["Reviewer"]
+  end
+
+  subgraph Client["Frontend - React 19 + Vite (client/)"]
+    UI["Pages and Recharts UI"]
+    AuthCtx["React Router + AuthContext"]
+    ApiClient["Axios Client + TanStack Query"]
+    UI --> AuthCtx
+    UI --> ApiClient
+  end
+
+  subgraph Server["Backend API - Express 5 (server/)"]
+    Sec["Security Layer (Helmet, CORS, Cookies, Rate Limit)"]
+    AuthRoutes["Auth Routes (/api/v1/auth)"]
+    Guard["JWT Cookie Auth + RBAC + Ownership"]
+    ApiRoutes["API Routes (/api/v1/*)"]
+    Err["Error Handler (Zod 422, Duplicate 409)"]
+    Sec --> AuthRoutes
+    Sec --> Guard
+    Guard --> ApiRoutes
+    AuthRoutes --> Err
+    ApiRoutes --> Err
+  end
+
+  subgraph Domain["Domain Logic"]
+    Risk["Risk Engine (shared/risk/riskEngine.js)"]
+    State["State Service (stateService.js)"]
+    Audit["Activity Helper (activity.js)"]
+  end
+
+  subgraph DB["MongoDB / Atlas (Mongoose 9)"]
+    MUsers[("Users")]
+    MApps[("Applications")]
+    MDeps[("Deployments + Risk Snapshots")]
+    MCount[("Counters")]
+    MLogs[("ActivityLogs")]
+    MNotif[("Notifications")]
+  end
+
+  Dev --> UI
+  Rev --> UI
+  ApiClient -->|"HTTPS / JSON + HTTP-only Cookie"| Sec
+
+  ApiRoutes --> Risk
+  ApiRoutes --> State
+  ApiRoutes --> Audit
+
+  AuthRoutes --> MUsers
+  ApiRoutes --> MApps
+  ApiRoutes --> MDeps
+  ApiRoutes --> MCount
+  ApiRoutes --> MNotif
+  Audit --> MLogs
+
+  classDef actor fill:#e0e7ff,stroke:#4f46e5,color:#1e1b4b,stroke-width:1.5px;
+  classDef frontend fill:#ede9fe,stroke:#6d28d9,color:#2e1065,stroke-width:1.5px;
+  classDef backend fill:#dbeafe,stroke:#2563eb,color:#172554,stroke-width:1.5px;
+  classDef domain fill:#fef3c7,stroke:#d97706,color:#451a03,stroke-width:1.5px;
+  classDef storage fill:#dcfce7,stroke:#16a34a,color:#052e16,stroke-width:1.5px;
+
+  class Dev,Rev actor;
+  class UI,AuthCtx,ApiClient frontend;
+  class Sec,AuthRoutes,Guard,ApiRoutes,Err backend;
+  class Risk,State,Audit domain;
+  class MUsers,MApps,MDeps,MCount,MLogs,MNotif storage;
 ```
+
+### Deployment Lifecycle State Machine
 
 ```mermaid
 stateDiagram-v2
-  [*] --> DRAFT
-  DRAFT --> PENDING_APPROVAL
-  DRAFT --> CANCELLED
-  PENDING_APPROVAL --> APPROVED
-  PENDING_APPROVAL --> REJECTED
-  PENDING_APPROVAL --> CANCELLED
-  APPROVED --> IN_PROGRESS
-  APPROVED --> CANCELLED
-  IN_PROGRESS --> SUCCESSFUL
-  IN_PROGRESS --> FAILED
-  FAILED --> ROLLED_BACK
-  REJECTED --> DRAFT
+  [*] --> DRAFT : Developer creates draft
+
+  DRAFT --> PENDING_APPROVAL : Submit (revalidates risk)
+  DRAFT --> CANCELLED : Cancel
+
+  PENDING_APPROVAL --> APPROVED : Reviewer approves (remarks)
+  PENDING_APPROVAL --> REJECTED : Reviewer rejects (remarks)
+  PENDING_APPROVAL --> CANCELLED : Cancel
+
+  REJECTED --> DRAFT : Reopen and revise
+
+  APPROVED --> IN_PROGRESS : Start execution
+  APPROVED --> CANCELLED : Cancel
+
+  IN_PROGRESS --> SUCCESSFUL : Record success
+  IN_PROGRESS --> FAILED : Record failure
+
+  FAILED --> ROLLED_BACK : Record rollback
+
+  SUCCESSFUL --> [*]
+  ROLLED_BACK --> [*]
+  CANCELLED --> [*]
+
+  note right of PENDING_APPROVAL
+    Conditional findOneAndUpdate
+    prevents conflicting decisions
+  end note
+
+  note right of IN_PROGRESS
+    Only one active deployment
+    per app and environment
+  end note
 ```
 
 ### Project Structure
