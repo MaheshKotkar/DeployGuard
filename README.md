@@ -2,30 +2,53 @@
 
 **Assess Risk. Approve Changes. Track Deployments.**
 
-DeployGuard is a full-stack MERN deployment risk assessment and approval platform for development, staging and production releases. It provides deterministic risk scoring, mandatory pre-deployment checks, a reviewer approval workflow and persistent deployment history. It does not execute infrastructure or cloud commands.
+DeployGuard is a full-stack MERN deployment risk assessment and approval platform for development, staging, and production releases. It provides explainable deterministic risk scoring, mandatory pre-deployment safety checks, a role-based reviewer approval workflow, and persistent deployment history. It tracks and governs release readiness and outcomes — it does **not** execute cloud or infrastructure commands directly.
 
-## Key Features
-- JWT cookie authentication with Developer and Reviewer roles
-- Application and environment version management
-- Explainable deterministic deployment risk scoring
-- Interactive risk preview and mandatory safety checks
-- Draft, approval, execution, failure and rollback state machine
-- MongoDB persistence, activity logs and in-app notifications
-- Server-side search, filtering, sorting and CSV export
-- React dashboard with deployment and risk charts
-- Responsive light/dark interface
+## Links
+- **GitHub Repository (Public):** https://github.com/MaheshKotkar/DeployGuard
+- **Live Screenshots:** Embedded below in the [Screenshots & Demonstration](#screenshots--demonstration) section ([`screenshots/`](screenshots/))
+- **Hosted Demo / Video:** Not yet publicly deployed (deployment config is ready in [`render.yaml`](render.yaml) and [`client/vercel.json`](client/vercel.json)). Add your live Vercel/Render or walkthrough video URL here once published.
 
-## Tech Stack
-React 19, Vite, Tailwind CSS, React Router, TanStack Query, Recharts, Framer Motion-ready component structure, Node.js, Express, MongoDB, Mongoose, Zod, Jest, Vitest and Supertest.
+## Features and Functionality
 
-## Architecture
+### Core Platform
+- **Authentication & Role-Based Access Control (RBAC):** JWT authentication via HTTP-only cookies with bcrypt password hashing and separate `DEVELOPER` and `REVIEWER` roles. Public registration creates Developer accounts only; Reviewer accounts are provisioned via an operator-only script.
+- **Deterministic Risk Scoring (`deployguard-risk-v1`):** Backend-authoritative risk engine shared between client and server (`shared/risk/riskEngine.js`), capping scores at `100` across `LOW`, `MEDIUM`, and `HIGH` levels.
+- **State Machine & Concurrency Safety:** Enforced lifecycle transitions (`DRAFT` → `PENDING_APPROVAL` → `APPROVED`/`REJECTED` → `IN_PROGRESS` → `SUCCESSFUL`/`FAILED` → `ROLLED_BACK`, plus `CANCELLED` and `REJECTED` → `DRAFT`) with conditional `findOneAndUpdate` checks to prevent conflicting reviewer decisions.
+- **Persistence & Audit Trail:** MongoDB persistence for users, applications, deployments, atomic deployment ID counters, activity logs, and in-app notifications.
+- **Analytics, Filtering & Export:** Server-side search, filtering, sorting, deployment/risk charts, and authorized CSV export.
+- **Responsive UI:** Light/dark theme toggle, accessible dialogs, toast feedback, and mobile-friendly sidebar layout.
+
+### Developer Workflow
+- Manage owned applications and environment version history.
+- Create deployment requests with a live interactive risk preview and mandatory readiness checklist.
+- Submit drafts for review, reopen rejected requests, cancel pending requests, record execution start/completion, and log rollbacks.
+
+### Reviewer Workflow
+- Dedicated reviewer sign-in flow (`/reviewer-login`).
+- Workspace-wide visibility across applications, deployments, analytics, and activity logs.
+- Approval Center queue with required remarks dialogs for approving or rejecting `PENDING_APPROVAL` requests.
+
+## Technologies Used
+
+| Layer | Technologies |
+|---|---|
+| **Frontend** | React 19, Vite 8, Tailwind CSS 3, React Router 7, TanStack Query 5, Axios, React Hook Form, Zod, Recharts 3, Framer Motion, Lucide React, Sonner |
+| **Backend** | Node.js 20+, Express 5, Mongoose 9, Zod, JWT (`jsonwebtoken`), `bcryptjs`, `cookie-parser`, `cors`, `helmet`, `express-rate-limit`, `dotenv` |
+| **Database** | MongoDB 6+ / MongoDB Atlas |
+| **Testing & Tooling** | Jest 30, Babel Jest, Supertest, MongoDB Memory Server, Vitest 5, Testing Library, jsdom, Concurrently, Nodemon |
+| **Deployment Config** | Vercel (`client/vercel.json` SPA rewrites), Render (`render.yaml` API blueprint) |
+
+## Application Architecture
+
+DeployGuard separates the React frontend (`client/`), Express REST API (`server/`), and shared deterministic risk module (`shared/`). Route modules handle HTTP validation and authorization, services manage state transitions and scoring, and Mongoose models enforce schema persistence.
 
 ```mermaid
 flowchart LR
   Browser[React UI] --> API[Express REST API]
   API --> Auth[JWT and Role Authorization]
   API --> Services[Risk and State Services]
-  API --> Mongo[(MongoDB)]
+  API --> Mongo[(MongoDB / Atlas)]
   Services --> Mongo
 ```
 
@@ -45,7 +68,36 @@ stateDiagram-v2
   REJECTED --> DRAFT
 ```
 
-## Risk Algorithm
+### Project Structure
+
+```text
+DeployGuard/
+├── client/                  # React 19 + Vite frontend
+│   ├── src/components/      # Shared UI components (e.g., ReviewRemarksDialog)
+│   ├── src/context/         # AuthContext (session & role management)
+│   ├── src/pages/           # Dashboard, Deployments, Approvals, Analytics, etc.
+│   ├── src/services/        # Axios API client
+│   ├── src/tests/           # Vitest + Testing Library frontend tests
+│   ├── src/utils/           # Deployment form validation & helpers
+│   └── vercel.json          # SPA rewrite configuration for Vercel
+├── server/                  # Express 5 + Mongoose backend
+│   ├── src/middleware/      # JWT auth & role guards
+│   ├── src/models/          # User, Application, Deployment, Counter, ActivityLog, Notification
+│   ├── src/routes/          # Auth and API route handlers
+│   ├── src/scripts/         # checkDatabase, seedReviewer, demo seed
+│   ├── src/services/        # Deployment state transition service
+│   ├── src/tests/           # Jest + Supertest + risk/state unit tests
+│   └── src/utils/           # Activity logging helper
+├── shared/risk/             # Shared deterministic riskEngine.js
+├── docs/                    # Architecture, API, testing, Code0 & interview docs
+├── screenshots/             # Captured application screenshots
+├── render.yaml              # Render deployment blueprint for API
+└── package.json             # Root scripts for dev, build, test, and seed
+```
+
+See [docs/architecture.md](docs/architecture.md) for database relationships, security design, and concurrency details.
+
+## Risk Scoring Algorithm
 
 The backend is authoritative. The rule version is `deployguard-risk-v1`.
 
@@ -60,76 +112,146 @@ The backend is authoritative. The rule version is `deployguard-risk-v1`.
 | Rollback plan unavailable | 15 |
 | Major semantic version upgrade | 5 |
 
-Scores are capped at 100. LOW is 0-30, MEDIUM is 31-60 and HIGH is 61-100. These weights are application-defined heuristics, not scientifically validated production risk predictions.
+Scores are capped at `100`: **LOW** (`0–30`), **MEDIUM** (`31–60`), and **HIGH** (`61–100`). These weights are application-defined heuristics, not statistically validated production failure predictions.
 
-Example: production (25) + database changes (20) + missing backup (15) + missing rollback (15) = 75, classified HIGH.
+*Example:* production (`25`) + database changes (`20`) + missing backup (`15`) + missing rollback (`15`) = **75 (HIGH)**.
 
-## Setup
+## Setup and Installation
 
-Prerequisites: Node.js 20+, npm and MongoDB 6+ or MongoDB Atlas.
+### Prerequisites
+- Node.js 20+
+- npm
+- MongoDB 6+ (local instance) **or** a MongoDB Atlas cluster
+
+### Installation Steps
+1. **Clone the repository**
+   ```bash
+   git clone https://github.com/MaheshKotkar/DeployGuard.git
+   cd DeployGuard
+   ```
+
+2. **Install dependencies** (root, client, and server)
+   ```bash
+   npm install
+   npm run install:all
+   ```
+
+3. **Configure environment variables**
+   ```bash
+   cp server/.env.example server/.env
+   cp client/.env.example client/.env
+   ```
+   *(On Windows PowerShell, use `Copy-Item server/.env.example server/.env` and `Copy-Item client/.env.example client/.env`.)*
+
+   Update `server/.env` with:
+   - `MONGODB_URI` — local MongoDB URI or your MongoDB Atlas connection string (URL-encode special characters in the password).
+   - `JWT_SECRET` — a long random secret.
+   - `REVIEWER_NAME`, `REVIEWER_EMAIL`, and `REVIEWER_PASSWORD` (12–72 characters).
+   - `DEMO_USER_PASSWORD` (12+ characters) if you plan to run the demo seed script.
+
+   Never commit `.env` files. They are ignored by `.gitignore`.
+
+4. **Verify database connectivity and seed accounts/data**
+   ```bash
+   npm run check-db --prefix server
+   npm run seed:reviewer --prefix server
+   npm run seed
+   ```
+   - `seed:reviewer` is operator-only and creates/rotates the configured Reviewer account.
+   - `seed` requires an existing Reviewer and is disabled when `NODE_ENV=production`.
+
+## Running the Application
+
+Start both the backend API and frontend dev server concurrently:
 
 ```bash
-npm install
-npm install --prefix client
-npm install --prefix server
-cp server/.env.example server/.env
-cp client/.env.example client/.env
-npm run seed:reviewer --prefix server
-npm run seed
 npm run dev
 ```
 
-- Frontend: http://localhost:5173
-- Backend: http://localhost:5000
-- Health: http://localhost:5000/api/v1/health
+- **Frontend:** http://localhost:5173
+- **Reviewer Sign-In:** http://localhost:5173/reviewer-login
+- **Backend API:** http://localhost:5000
+- **Health Check:** http://localhost:5000/api/v1/health
 
-Set `REVIEWER_NAME`, `REVIEWER_EMAIL` and a unique `REVIEWER_PASSWORD` (12-72 characters) in `server/.env`, then run `npm run seed:reviewer --prefix server` to create or rotate the configured Reviewer account. Set `DEMO_USER_PASSWORD` before running the demo seed against a fresh database. This is an operator-only seed command; public registration creates Developer accounts only. The demo seed script requires an existing Reviewer and is disabled when `NODE_ENV=production`.
+### Demo Accounts
+- **Developer 1:** `developer1@deployguard.demo`
+- **Developer 2:** `developer2@deployguard.demo`
+- **Reviewer:** `reviewer@deployguard.demo` (or your configured `REVIEWER_EMAIL`)
+- Passwords are configured locally via `DEMO_USER_PASSWORD` and `REVIEWER_PASSWORD` in `server/.env` — no default shared passwords are hardcoded in the repository.
 
-Use MongoDB locally or set `MONGODB_URI` in `server/.env` to an Atlas connection string. URL-encode special characters in the database password. Create a database user restricted to the `deployguard` database and allowlist only trusted egress addresses in Atlas Network Access. Keep secrets in the ignored `.env` files; never commit them.
-
-## Demo Accounts
-- Developer: `developer1@deployguard.demo`
-- Developer: `developer2@deployguard.demo`
-- Reviewer: `reviewer@deployguard.demo`
-- Passwords are configured locally; the seed scripts do not provide a shared default password.
-- Reviewer sign-in: http://localhost:5173/reviewer-login
-
-The reviewer account is provisioned by an administrator. There is no public reviewer-registration option.
-
-## Commands
+### Useful Commands
 ```bash
-npm run dev
-npm run check-db --prefix server
-npm run seed
-npm run build
-npm test
-npm test --prefix client
-npm run lint --prefix server
+npm run dev                     # Run frontend + backend concurrently
+npm run check-db --prefix server # Verify MongoDB connection and ping
+npm run seed:reviewer --prefix server # Create or rotate Reviewer account
+npm run seed                    # Seed demo applications and deployments
+npm run build                   # Production Vite build (client/dist)
+npm test                        # Run backend Jest unit & integration tests
+npm test --prefix client        # Run frontend Vitest tests
 ```
+
+## Screenshots & Demonstration
+
+The screenshots below were captured from the live running DeployGuard application connected to MongoDB Atlas (using seeded workspace data).
+
+### Sign-In & Reviewer Access
+| Developer Sign-In | Reviewer Sign-In |
+|---|---|
+| ![Developer sign-in screen](screenshots/01-login.png) | ![Reviewer sign-in screen](screenshots/02-reviewer-login.png) |
+
+### Release Operations Dashboard
+![DeployGuard dashboard with KPI cards, deployment activity chart, risk distribution donut chart, and recent deployments](screenshots/03-dashboard.png)
+
+### Deployments Management
+![Deployments list with search, environment, status, and risk level filters](screenshots/04-deployments.png)
+
+### New Deployment Request (with Live Risk Preview)
+![New deployment workflow form with step indicator and live risk assessment sidebar](screenshots/05-new-deployment.png)
+
+### Approval Center
+![Reviewer approval center queue](screenshots/06-approval-center.png)
+
+### Analytics & CSV Reporting
+![Analytics page with 30-day deployment trend chart, risk distribution, and CSV export button](screenshots/07-analytics.png)
+
+## AI Development Experience (Code0)
+
+This project includes a structured **Code0 by Frigga** workflow documented in [docs/code0-usage.md](docs/code0-usage.md) and [docs/code0-prompts.md](docs/code0-prompts.md).
+
+The **5 specific development tasks** scoped for Code0-assisted review and iteration are:
+
+1. **Database schema review (`server/src/models/*.js`):** Checking required fields, indexes, and relationship correctness across users, applications, deployments, counters, activity logs, and notifications.
+2. **Risk engine implementation (`shared/risk/riskEngine.js`):** Reviewing deterministic scoring weights, score caps, semantic version upgrade detection, and boundary cases.
+3. **Authorization and state transitions (`server/src/routes/`, `server/src/services/stateService.js`):** Auditing role-based access control, ownership scoping, and conditional concurrency updates on review actions.
+4. **Debugging test and build issues:** Reviewing terminal errors from failing tests or builds to propose minimal, verified fixes.
+5. **Testing and refactoring:** Tightening repeated test setup and assertions across backend/frontend suites while preserving behavior.
+
+> **Evidence Note:** Actual prompts, Code0 responses, accepted/rejected changes, and verification screenshots must reflect genuine developer interaction only and are intentionally **not fabricated**. Complete the pending entries in [docs/code0-usage.md](docs/code0-usage.md) with your real Code0 session details before final submission.
 
 ## API Summary
-- `POST /api/v1/auth/register|login|logout`
-- `GET /api/v1/auth/me`
+- `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `POST /api/v1/auth/logout`, `GET /api/v1/auth/me`
 - Application CRUD and archive endpoints
-- Deployment CRUD, submit, approve, reject, reopen, cancel, start, complete and rollback endpoints
+- Deployment CRUD, `submit`, `approve`, `reject`, `reopen`, `cancel`, `start`, `complete`, and `rollback` endpoints
 - `POST /api/v1/risk/preview`
-- Dashboard, activity, notification and CSV report endpoints
+- Dashboard summary, risk distribution, activity logs, notifications, and CSV export (`/api/v1/reports/deployments/csv`)
+
+See [docs/api-documentation.md](docs/api-documentation.md) for response shapes and endpoint details.
 
 ## Testing
-Backend unit tests cover the risk engine and state transitions. Integration tests use MongoDB Memory Server where supported. Frontend tests cover login rendering and validation behavior.
+Backend unit tests cover risk scoring and state transitions; integration tests use Supertest and MongoDB Memory Server. Frontend tests use Vitest and Testing Library to cover role-specific login, application validation, deployment form checks, reviewer remarks dialogs, and Approval Center behavior.
 
-Actual test results must be recorded after execution in [docs/testing.md](docs/testing.md).
+Recorded execution results are documented in [docs/testing.md](docs/testing.md).
 
 ## Deployment
-For Vercel + Render:
-- Vercel root directory: `client`; build command: `npm run build`; output directory: `dist`; set `VITE_API_URL` to the Render API URL ending in `/api/v1`.
-- Render root directory: repository root, because the server imports the shared risk engine from `shared/`; build command: `npm ci --prefix server`; start command: `npm start --prefix server`; health check: `/api/v1/health`.
-- Set Render `NODE_ENV=production`, `MONGODB_URI`, a unique strong `JWT_SECRET`, and `CLIENT_ORIGIN` to the exact HTTPS Vercel origin. Configure Vercel's SPA fallback for React Router deep links.
-- Use trusted Atlas network access rules, and do not run the demo seed script in production. Provision a production Reviewer account through the operator-only reviewer seed command.
-- Auth uses secure cross-origin cookies in production. Configure exact credentialed CORS origins; custom frontend/API domains under the same parent domain are recommended to avoid browser third-party-cookie restrictions.
+For **Vercel (frontend)** + **Render (backend)**:
+- **Vercel:** Set root directory to `client`, build command `npm run build`, output directory `dist`, and `VITE_API_URL` to your Render API URL ending in `/api/v1`. SPA rewrites are configured in [`client/vercel.json`](client/vercel.json).
+- **Render:** Use repository root (so the server can import `shared/risk/riskEngine.js`), build command `npm ci --prefix server`, start command `npm start --prefix server`, and health check `/api/v1/health`. Blueprint provided in [`render.yaml`](render.yaml).
+- **Environment:** Set `NODE_ENV=production`, `MONGODB_URI`, a strong `JWT_SECRET`, and `CLIENT_ORIGIN` to the exact HTTPS Vercel origin. Provision production reviewers via `seed:reviewer` and do not run the demo seed script in production.
+- **Cookies/CORS:** Production auth uses secure cross-origin cookies. Use exact credentialed CORS origins (a shared parent custom domain is recommended to avoid third-party cookie restrictions).
 
 ## Author
-Mahesh Ravindra Kotkar
+**Mahesh Ravindra Kotkar**
+- GitHub: [@MaheshKotkar](https://github.com/MaheshKotkar)
 
 ## Documentation
 - [Architecture](docs/architecture.md)
